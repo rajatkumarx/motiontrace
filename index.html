@@ -37,8 +37,6 @@ input, select { font: inherit; font-size: 16px; color: var(--text); background: 
 .pid { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .button { display: grid; place-items: center; text-align: center; min-height: 54px; border-radius: 12px; padding: 8px 14px;
   font-weight: 600; color: #fff; background: #2F74E8; text-decoration: none; }
-.green { background: #15803D; }
-.plain { background: none; color: var(--link); border: 1px solid var(--outline); }
 .button[aria-disabled="true"] { background: var(--line); color: var(--muted); pointer-events: none; }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 .small { font-size: 13px; color: var(--muted); }
@@ -59,12 +57,12 @@ input, select { font: inherit; font-size: 16px; color: var(--text); background: 
     <label><span id="notes-name">Notes (optional)</span><input id="notes" maxlength="120" autocomplete="off"></label>
   </section>
   <section>
-    <h2>Record</h2>
+    <h2>Label</h2>
     <p id="label"></p>
     <p id="problem" role="status"></p>
-    <a class="button green" id="start" href="sensorlogger://start">START recording</a>
-    <a class="button plain" id="again" hidden></a>
-    <p class="small" id="help" role="status"></p>
+    <a class="button" id="send">Send label</a>
+    <p class="small">Start the recording in Sensor Logger first. Then send the label once.</p>
+    <p class="small" id="last" role="status"></p>
   </section>
   <details>
     <summary>Set up this phone</summary>
@@ -83,48 +81,6 @@ const FIELDS = ["pid", "group", "activity", "posture", "location"];
 const $ = (id) => document.getElementById(id);
 let currentLabel = "";
 const find = (kind, code) => CODES[kind].find((e) => e.code === code);
-
-const HELP_READY = "Recording starts in Sensor Logger. Then come back to this page once, and the label is sent.";
-const HELP_SENT = "The label was sent. If Safari asked and you did not tap Open, send it again. Wait 5 seconds before the activity. End the recording in Sensor Logger.";
-const PENDING_MS = 10 * 60 * 1000;
-
-/** The label of the last START, kept so it survives a reload of the page. */
-const last = {
-  read() {
-    try {
-      return JSON.parse(localStorage.getItem("motiontrace.last")) || {};
-    } catch {
-      return this.value || {};
-    }
-  },
-  write(value) {
-    this.value = value;
-    try {
-      localStorage.setItem("motiontrace.last", JSON.stringify(value));
-    } catch { /* private browsing: kept until the page closes */ }
-  },
-};
-
-const annotateLink = (text) => `sensorlogger://annotate/${encodeURIComponent(text)}`;
-
-function showStatus() {
-  const { text, time, sent } = last.read();
-  const recent = Boolean(text) && Date.now() - time < PENDING_MS;
-  $("again").hidden = !recent;
-  $("again").textContent = `${sent ? "Send label again" : "Send label"}: ${text}`;
-  $("again").href = text ? annotateLink(text) : "";
-  $("help").textContent = recent && sent ? HELP_SENT : HELP_READY;
-}
-
-/** Sensor Logger accepts one command per link, so the label follows when the user returns from the app. */
-function sendPendingLabel() {
-  const { text, time, sent } = last.read();
-  if (text && !sent && Date.now() - time < PENDING_MS) {
-    last.write({ text, time, sent: true });
-    location.href = annotateLink(text);
-  }
-  showStatus();
-}
 
 function fill(id, entries, prompt) {
   const options = entries.map((e) => new Option(`${e.code} · ${e.name}`, e.code));
@@ -150,8 +106,9 @@ function update() {
   const label = [`H${$("pid").value || "___"}`, $("activity").value || "____", $("posture").value || "_", $("location").value].join("_");
   $("label").textContent = label;
   $("problem").textContent = problems.length ? `First: ${problems.join(", ")}` : "";
-  $("start").setAttribute("aria-disabled", String(problems.length > 0));
   currentLabel = notes ? `${label} ${notes}` : label;
+  $("send").setAttribute("aria-disabled", String(problems.length > 0));
+  $("send").href = `sensorlogger://annotate/${encodeURIComponent(currentLabel)}`;
   try {
     localStorage.setItem("motiontrace.session", JSON.stringify(Object.fromEntries(FIELDS.map((id) => [id, $(id).value]))));
   } catch { /* private browsing: the choices are not remembered */ }
@@ -174,19 +131,11 @@ $("group").addEventListener("change", () => { fillActivities(); $("posture").val
 $("activity").addEventListener("change", () => { $("posture").value = (find("activities", $("activity").value) || {}).posture || ""; });
 for (const type of ["input", "change"]) document.addEventListener(type, update);
 $("decoder").href = `sensorlogger://decoder/${encodeURIComponent(new URL("motiontrace_decoder.js", location.href).href)}`;
-let leftPage = false;
-$("start").addEventListener("click", () => {
-  leftPage = false;
-  last.write({ text: currentLabel, time: Date.now(), sent: false });
-  showStatus();
-});
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") leftPage = true;
-  else if (leftPage) sendPendingLabel();
+$("send").addEventListener("click", () => {
+  const time = new Date().toLocaleTimeString("en-GB");
+  $("last").textContent = `Last tapped: ${currentLabel} at ${time}`;
 });
 update();
-showStatus();
-window.addEventListener("load", () => setTimeout(sendPendingLabel, 300));
 </script>
 </body>
 </html>
